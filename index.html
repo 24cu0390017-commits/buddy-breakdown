@@ -1,0 +1,211 @@
+const express = require("express");
+const app = express();
+
+app.use(express.json());
+
+let requests = [];
+let otpStore = {};
+
+// ================= FRONTEND PAGE =================
+app.get("/", (req, res) => {
+res.send(`
+<!DOCTYPE html>
+<html>
+<head>
+<title>Vehicle Breakdown Assistant</title>
+<style>
+body { background:#0a0f1f; color:white; text-align:center; font-family:Arial; }
+input, select, button { padding:10px; margin:10px; width:250px; border:none; border-radius:5px; }
+button { background:#00c3ff; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<h1>🚗 Breakdown Assistant</h1>
+
+<input id="phone" placeholder="Phone Number"><br>
+<button onclick="sendOTP()">Send OTP</button><br>
+
+<input id="otp" placeholder="Enter OTP"><br>
+<button onclick="verifyOTP()">Verify OTP</button><br>
+
+<input id="vehicle" placeholder="Vehicle Number"><br>
+
+<select id="problem">
+<option>Battery Low</option>
+<option>Engine Failure</option>
+<option>Flat Tyre</option>
+<option>Fuel Empty</option>
+<option>General Repair</option>
+</select><br>
+
+<button onclick="getLocation()">Get Location</button><br>
+<button onclick="sendRequest()">Submit Request</button>
+
+<p id="msg"></p>
+
+<script>
+let verified = false;
+let userLocation = "";
+
+function sendOTP(){
+    let phone = document.getElementById("phone").value;
+
+    fetch("/send-otp", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({phone})
+    }).then(r=>r.json()).then(d=>alert(d.message));
+}
+
+function verifyOTP(){
+    let phone = document.getElementById("phone").value;
+    let otp = document.getElementById("otp").value;
+
+    fetch("/verify-otp", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({phone, otp})
+    }).then(r=>r.json()).then(d=>{
+        if(d.success){
+            verified=true;
+            alert("OTP Verified");
+        } else alert("Wrong OTP");
+    });
+}
+
+function getLocation(){
+    navigator.geolocation.getCurrentPosition(pos=>{
+        userLocation = pos.coords.latitude + "," + pos.coords.longitude;
+        alert("Location Captured");
+    });
+}
+
+function sendRequest(){
+    if(!verified){
+        alert("Verify OTP first!");
+        return;
+    }
+
+    let data = {
+        phone: document.getElementById("phone").value,
+        vehicle: document.getElementById("vehicle").value,
+        problem: document.getElementById("problem").value,
+        location: userLocation
+    };
+
+    fetch("/request", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(data)
+    }).then(r=>r.json()).then(()=>{
+        document.getElementById("msg").innerText="✅ Request Sent!";
+    });
+}
+</script>
+
+<br><br>
+<a href="/admin" style="color:cyan;">Go to Admin Panel</a>
+
+</body>
+</html>
+`);
+});
+
+// ================= ADMIN PAGE =================
+app.get("/admin", (req, res) => {
+res.send(`
+<!DOCTYPE html>
+<html>
+<head>
+<title>Admin Panel</title>
+<style>
+body { background:#0a0f1f; color:white; font-family:Arial; text-align:center; }
+table { width:95%; margin:auto; border-collapse:collapse; }
+th,td { border:1px solid #555; padding:10px; }
+</style>
+</head>
+<body>
+
+<h1>📊 Admin Dashboard</h1>
+
+<table>
+<tr>
+<th>Phone</th>
+<th>Vehicle</th>
+<th>Problem</th>
+<th>Location</th>
+<th>Time</th>
+</tr>
+<tbody id="data"></tbody>
+</table>
+
+<script>
+function load(){
+    fetch("/requests")
+    .then(r=>r.json())
+    .then(data=>{
+        let html="";
+        data.forEach(r=>{
+            html += \`
+            <tr>
+                <td>\${r.phone}</td>
+                <td>\${r.vehicle}</td>
+                <td>\${r.problem}</td>
+                <td>\${r.location}</td>
+                <td>\${r.time}</td>
+            </tr>\`;
+        });
+        document.getElementById("data").innerHTML = html;
+    });
+}
+setInterval(load,2000);
+</script>
+
+</body>
+</html>
+`);
+});
+
+// ================= BACKEND =================
+
+// OTP
+app.post("/send-otp", (req,res)=>{
+    const {phone} = req.body;
+    const otp = Math.floor(1000 + Math.random()*9000);
+
+    otpStore[phone] = otp;
+    console.log("OTP:", otp);
+
+    res.json({success:true, message:"OTP sent (check console)"});
+});
+
+// VERIFY
+app.post("/verify-otp", (req,res)=>{
+    const {phone, otp} = req.body;
+
+    if(otpStore[phone] == otp){
+        res.json({success:true});
+    } else {
+        res.json({success:false});
+    }
+});
+
+// SAVE REQUEST
+app.post("/request", (req,res)=>{
+    const data = req.body;
+    data.time = new Date().toLocaleString();
+
+    requests.push(data);
+    res.json({success:true});
+});
+
+// GET DATA
+app.get("/requests", (req,res)=>{
+    res.json(requests);
+});
+
+// ================= START SERVER =================
+app.listen(3000, ()=>{
+    console.log("Server running on http://localhost:3000");
+});
